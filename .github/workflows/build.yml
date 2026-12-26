@@ -1,0 +1,46 @@
+name: Compilar Peru Drop
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compilar
+        run: |
+          FLAGS="-c release --arch arm64 --arch x86_64"
+          swift build $FLAGS
+          BIN="$(swift build $FLAGS --show-bin-path)/PeruDrop"
+          APP="PeruDrop.app/Contents"
+          mkdir -p "$APP/MacOS"
+          cp "$BIN" "$APP/MacOS/PeruDrop"
+          VERSION="0.1.0"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then VERSION="${GITHUB_REF_NAME#v}"; fi
+          cat > "$APP/Info.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <plist version="1.0"><dict>
+          <key>CFBundleExecutable</key><string>PeruDrop</string>
+          <key>CFBundleIdentifier</key><string>com.djbmix.perudrop</string>
+          <key>CFBundleName</key><string>Peru Drop</string>
+          <key>CFBundlePackageType</key><string>APPL</string>
+          <key>CFBundleShortVersionString</key><string>$VERSION</string>
+          <key>LSMinimumSystemVersion</key><string>13.0</string>
+          <key>NSHighResolutionCapable</key><true/>
+          </dict></plist>
+          PLIST
+          codesign --force --sign - PeruDrop.app
+          ditto -c -k --keepParent PeruDrop.app PeruDrop-mac.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PeruDrop-mac
+          path: PeruDrop-mac.zip
+      - name: Publicar version
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" PeruDrop-mac.zip --generate-notes
