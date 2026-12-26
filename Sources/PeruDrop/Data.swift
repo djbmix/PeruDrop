@@ -3,7 +3,7 @@ import AVFoundation
 
 struct Track: Identifiable, Codable, Hashable {
   let id: String
-  let title, artist, art, link, genre, date: String
+  let title, artist, art, link: String; var genre: String; let date: String
   var preview: String?
   var sources: [String]? = nil
   var appleID: String? = nil
