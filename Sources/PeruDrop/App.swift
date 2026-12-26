@@ -38,8 +38,8 @@ struct MainView: View {
   }
   var title: String {
     switch current {
-    case "top": return L("Top Perú", "Peru top")
-    case "youtube": return "YouTube Perú"
+    case "top": return L("Lo más escuchado", "Most played")
+    case "settings": return L("Configuración", "Settings")
     case "crate": return L("Mi crate", "My crate")
     default: return L("Estrenos", "New releases")
     }
@@ -49,9 +49,9 @@ struct MainView: View {
     NavigationSplitView {
       List(selection: $tab) {
         Label(L("Estrenos", "New releases"), systemImage: "sparkles").tag("new")
-        Label(L("Top Perú", "Peru top"), systemImage: "chart.bar.fill").tag("top")
-        Label("YouTube", systemImage: "play.rectangle.fill").tag("youtube")
+        Label(L("Lo más escuchado", "Most played"), systemImage: "chart.bar.fill").tag("top")
         Label(L("Mi crate", "My crate"), systemImage: "tray.full.fill").tag("crate")
+        Label(L("Configuración", "Settings"), systemImage: "gearshape.fill").tag("settings")
       }
       .navigationSplitViewColumnWidth(190)
     } detail: {
@@ -68,16 +68,21 @@ struct MainView: View {
         .padding()
         .background(LinearGradient(colors: [pink.opacity(0.45), teal.opacity(0.35)], startPoint: .leading, endPoint: .trailing))
 
-        if current == "youtube" && key.isEmpty {
-          note(L("Pega tu clave de YouTube en Ajustes (⌘,).", "Paste your YouTube key in Settings (⌘,)."))
+        if current == "settings" {
+          SettingsView().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         } else if store.loading && current != "crate" {
-          ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if store.failed && current != "crate" {
-          note(L("No se pudo cargar. Revisa tu conexión o clave y pulsa Actualizar.", "Couldn’t load. Check your connection or key, then press Refresh."))
+          ProgressView(L("Comparando fuentes…", "Comparing sources…")).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if shown.isEmpty {
-          note(L("No hay canciones aquí todavía.", "No songs here yet."))
+          note(L("No hay canciones aquí. Pulsa Actualizar.", "No songs here. Press Refresh."))
         } else {
-          List(shown) { row($0) }
+          ScrollView {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 180), spacing: 18)], spacing: 22) {
+              ForEach(Array(shown.enumerated()), id: \.element.id) { card($0.element, $0.offset + 1) }
+            }.padding()
+          }
+        }
+        if current == "new" || current == "top" {
+          Text(store.status).font(.caption).foregroundStyle(.secondary).padding(8)
         }
       }
       .searchable(text: $text)
@@ -86,7 +91,7 @@ struct MainView: View {
     .tint(pink)
     .task(id: "\(current)|\(reload)") {
       genre = ""
-      if current != "crate" && !(current == "youtube" && key.isEmpty) {
+      if current == "new" || current == "top" {
         await store.load(current, artists: artists, key: key, days: days)
       }
     }
@@ -96,28 +101,28 @@ struct MainView: View {
     Text(s).foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
   }
 
-  func row(_ t: Track) -> some View {
+  func card(_ t: Track, _ n: Int) -> some View {
     let saved = store.crate.contains { $0.id == t.id }
-    return HStack(spacing: 12) {
-      AsyncImage(url: URL(string: t.art)) { $0.resizable().scaledToFill() } placeholder: { teal.opacity(0.3) }
-        .frame(width: 56, height: 56).clipShape(RoundedRectangle(cornerRadius: 8))
-      VStack(alignment: .leading) {
-        Text(t.title).font(.headline).lineLimit(1)
-        Text(t.artist).foregroundStyle(.secondary).lineLimit(1)
-      }
-      Spacer()
-      Text(t.genre).foregroundStyle(teal)
-      Text(t.date).monospacedDigit().foregroundStyle(.secondary)
-      if current != "youtube" && !t.link.contains("youtube.com") {
-        Button { Task { await store.play(t) } } label: { Image(systemName: store.playing == t.id ? "stop.fill" : "play.fill") }
-          .help(L("Escuchar muestra", "Play preview"))
-      }
-      if let u = URL(string: t.link) { Link(destination: u) { Image(systemName: "arrow.up.right.square") }.help(L("Abrir", "Open")) }
-      Button { store.toggle(t) } label: { Image(systemName: saved ? "star.fill" : "star").foregroundStyle(pink) }
-        .help(saved ? L("Quitar del crate", "Remove from crate") : L("Guardar en crate", "Save to crate"))
+    return VStack(alignment: .leading, spacing: 6) {
+      Color.clear.aspectRatio(1, contentMode: .fit)
+        .overlay(AsyncImage(url: URL(string: t.art.replacingOccurrences(of: "100x100", with: "400x400"))) { $0.resizable().scaledToFill() }
+          placeholder: { LinearGradient(colors: [pink, teal], startPoint: .top, endPoint: .bottom) })
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .overlay(alignment: .topLeading) {
+          if current == "top" { Text("\(n)").font(.title.weight(.black)).foregroundStyle(.white).padding(10).shadow(radius: 4) }
+        }
+      Text(t.title).font(.headline).lineLimit(1)
+      Text(t.artist).foregroundStyle(.secondary).lineLimit(1)
+      Text((t.sources ?? []).joined(separator: " + ")).font(.caption.bold()).foregroundStyle(teal)
+      HStack(spacing: 14) {
+        if t.preview != nil || t.appleID != nil {
+          Button { Task { await store.play(t) } } label: { Image(systemName: store.playing == t.id ? "stop.circle.fill" : "play.circle.fill").font(.title) }
+        }
+        if let u = URL(string: t.link) { Link(destination: u) { Image(systemName: "arrow.up.right.square") } }
+        Spacer()
+        Button { store.toggle(t) } label: { Image(systemName: saved ? "star.fill" : "star").foregroundStyle(pink) }
+      }.buttonStyle(.borderless)
     }
-    .buttonStyle(.borderless)
-    .padding(.vertical, 4)
   }
 
   func export() {
@@ -138,6 +143,8 @@ struct SettingsView: View {
   @AppStorage("artists") private var artists = defaultArtists
   @AppStorage("ytKey") private var key = ""
   @AppStorage("days") private var days = 14
+  @AppStorage("spID") private var spID = ""
+  @AppStorage("spSecret") private var spSecret = ""
   @State private var status = ""
 
   var body: some View {
@@ -149,6 +156,8 @@ struct SettingsView: View {
       Stepper(L("Estrenos de los últimos \(days) días", "Releases from the last \(days) days"), value: $days, in: 7...60, step: 7)
       TextField(L("Artistas (máx. 9, con comas)", "Artists (max 9, comma separated)"), text: $artists, axis: .vertical)
       SecureField(L("Clave de YouTube", "YouTube key"), text: $key)
+      TextField("Spotify Client ID", text: $spID)
+      SecureField("Spotify Client Secret", text: $spSecret)
       Button(L("Buscar actualizaciones", "Check for updates")) { Task { await check() } }
       Text(status).foregroundStyle(.secondary)
     }
@@ -157,7 +166,7 @@ struct SettingsView: View {
 
   func check() async {
     struct Release: Decodable { let tag_name: String }
-    let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0"
+    let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.2.0"
     do {
       let url = URL(string: "https://api.github.com/repos/djbmix/PeruDrop/releases/latest")!
       let (d, _) = try await URLSession.shared.data(from: url)

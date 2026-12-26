@@ -17,15 +17,21 @@ jobs:
           swift build $FLAGS
           BIN="$(swift build $FLAGS --show-bin-path)/PeruDrop"
           APP="PeruDrop.app/Contents"
-          mkdir -p "$APP/MacOS"
+          mkdir -p "$APP/MacOS" "$APP/Resources" icon.iconset
+          for n in 16 32 128 256 512; do
+            sips -z $n $n assets/icon.png --out icon.iconset/icon_${n}x${n}.png
+            sips -z $((n*2)) $((n*2)) assets/icon.png --out icon.iconset/icon_${n}x${n}@2x.png
+          done
+          iconutil -c icns icon.iconset -o "$APP/Resources/icon.icns"
           cp "$BIN" "$APP/MacOS/PeruDrop"
-          VERSION="0.1.0"
+          VERSION="0.2.0"
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then VERSION="${GITHUB_REF_NAME#v}"; fi
           cat > "$APP/Info.plist" <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <plist version="1.0"><dict>
           <key>CFBundleExecutable</key><string>PeruDrop</string>
           <key>CFBundleIdentifier</key><string>com.djbmix.perudrop</string>
+          <key>CFBundleIconFile</key><string>icon</string>
           <key>CFBundleName</key><string>Peru Drop</string>
           <key>CFBundlePackageType</key><string>APPL</string>
           <key>CFBundleShortVersionString</key><string>$VERSION</string>
@@ -34,13 +40,15 @@ jobs:
           </dict></plist>
           PLIST
           codesign --force --sign - PeruDrop.app
-          ditto -c -k --keepParent PeruDrop.app PeruDrop-mac.zip
+          brew install create-dmg
+          mkdir dmg && cp -R PeruDrop.app dmg/
+          create-dmg --volname "Peru Drop" --volicon PeruDrop.app/Contents/Resources/icon.icns --background assets/dmg.png --window-size 660 400 --icon-size 110 --icon PeruDrop.app 170 215 --app-drop-link 490 215 PeruDrop.dmg dmg/
       - uses: actions/upload-artifact@v4
         with:
           name: PeruDrop-mac
-          path: PeruDrop-mac.zip
+          path: PeruDrop.dmg
       - name: Publicar version
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" PeruDrop-mac.zip --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" PeruDrop.dmg --generate-notes
